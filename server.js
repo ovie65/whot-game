@@ -74,6 +74,7 @@ function newGame(roomId) {
     winner: null,
     lastCardDeclared: [false, false],
   };
+  rooms[roomId].pendingRestart = null;
 }
 
 function drawCards(state, playerIdx, count) {
@@ -141,7 +142,7 @@ io.on('connection', (socket) => {
   socket.on('create', (cb) => {
     let code;
     do { code = genRoomCode(); } while (rooms[code]);
-    rooms[code] = { players: [socket.id, null], state: null };
+    rooms[code] = { players: [socket.id, null], state: null, pendingRestart: null };
     socket.currentRoom = code;
     cb({ ok: true, code });
   });
@@ -160,7 +161,6 @@ io.on('connection', (socket) => {
     broadcastState(code);
   });
 
-  // REJOIN: For page refreshes within 20 mins
   socket.on('rejoin', ({ code, index }, cb) => {
     code = (code || '').toUpperCase();
     const room = rooms[code];
@@ -174,11 +174,9 @@ io.on('connection', (socket) => {
     
     if (cb) cb({ ok: true });
     
-    // Tell the other player someone is back
     const opp = 1 - index;
     if (room.players[opp]) io.to(room.players[opp]).emit('opponentRejoined');
     
-    // Send state to the rejoined player
     const me = index;
     const oppIdx = 1 - index;
     io.to(socket.id).emit('state', {
@@ -196,16 +194,42 @@ io.on('connection', (socket) => {
     });
   });
 
-  // RESTART: Start a new round with the same players
-  socket.on('restart', () => {
-    const code = socket.currentRoom;
-    if (!code || !rooms[code]) return;
+  // RESTART REQUEST
+  socket.on('requestRestart', () => {
+    const room = rooms[socket.currentRoom];
+    if (!room || !room.state) return;
+    const me = room.players.indexOf(socket.id);
+    if (me === -1) return;
     
-    newGame(code);
-    rooms[code].state.lastCardDeclared = [false, false];
+    room.pendingRestart = me;
+    const opp = 1 - me;
+    if (room.players[opp]) {
+      io.to(room.players[opp]).emit('restartRequested', { from: me });
+    }
+  });
+
+  // RESTART RESPONSE
+  socket.on('respondRestart', ({ accept }) => {
+    const room = rooms[socket.currentRoom];
+    if (!room || room.pendingRestart === null) return;
     
-    io.to(code).emit('gameRestarted');
-    broadcastState(code);
+    const requester = room.pendingRestart;
+    const responder = room.players.indexOf(socket.id);
+    if (responder === -1 || responder === requester) return;
+
+    if (accept) {
+      room.pendingRestart = null;
+      newGame(socket.currentRoom);
+      io.to(socket.currentRoom).emit('restartAccepted');
+      broadcastState(socket.currentRoom);
+    } else {
+      room.pendingRestart = null;
+      // Responder declined -> Requester forfeits. Responder wins.
+      room.state.winner = responder; 
+      
+      io.to(room.players[requester]).emit('forfeitDeclared');
+      broadcastState(socket.currentRoom);
+    }
   });
 
   socket.on('play', ({ cardIndex, chosenShape }) => {
@@ -334,13 +358,12 @@ io.on('connection', (socket) => {
     
     const idx = rooms[code].players.indexOf(socket.id);
     if (idx !== -1) {
-      rooms[code].players[idx] = null; // Vacate the seat
+      rooms[code].players[idx] = null;
       const opp = 1 - idx;
       if (rooms[code].players[opp]) {
         io.to(rooms[code].players[opp]).emit('opponentLeft');
       }
       
-      // Start 20-minute timer to wipe the room if no one rejoins
       rooms[code].cleanupTimer = setTimeout(() => {
         if (rooms[code] && !rooms[code].players[0] && !rooms[code].players[1]) {
           delete rooms[code];

@@ -8,7 +8,7 @@
 </head>
 <body>
   <div id="lobby">
-    <h1 class="neon-title">DIVINES PRIVATE <span class="neon-sub">WHOT GAME</span></h1>
+    <h1 class="neon-title">DIVINES PRIVATE <span class="neon-sub">WHOT GAMES</span></h1>
     <div id="lobbyActions">
       <button id="createBtn" class="neon-btn">Create Room</button>
       <div id="joinBox">
@@ -23,9 +23,10 @@
     <div id="main-layout">
       <div id="game-area">
         <div id="topBar">
-          <div class="stat-box">Opponent: <span id="oppCount">0</span> cards</div>
+          <div class="stat-box">Opponent: <span id="oppCount">0</span></div>
           <div id="turnIndicator" class="stat-box">Waiting…</div>
           <div class="stat-box">Deck: <span id="deckCount">0</span></div>
+          <button id="inGameRestartBtn" class="neon-btn small">Restart</button>
         </div>
 
         <div id="opponentHand" class="hand"></div>
@@ -71,6 +72,16 @@
       <h1 id="lastCardMsg">⚠️ Say "LAST CARD"!</h1>
       <p id="lastCardTimer">You have 5 seconds...</p>
       <button id="declareLastCardBtn" class="neon-btn">LAST CARD!</button>
+    </div>
+
+    <!-- RESTART PROMPT OVERLAY (For the opponent) -->
+    <div id="restartPromptOverlay" class="overlay hidden">
+      <h1 id="restartPromptMsg">Opponent wants to restart!</h1>
+      <p style="color: #ff4444; font-size: 14px; margin-top: -10px;">If you decline, they forfeit and you win.</p>
+      <div style="display: flex; gap: 20px;">
+        <button id="acceptRestartBtn" class="neon-btn">Accept</button>
+        <button id="declineRestartBtn" class="neon-btn" style="border-color: #ff4444; color: #ff4444;">Decline</button>
+      </div>
     </div>
 
     <div id="winOverlay" class="overlay hidden">

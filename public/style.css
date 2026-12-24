@@ -233,3 +233,29 @@ body {
   .deck-stack { font-size: 60px; }
   .deal-text { font-size: 16px; }
 }
+/* RESTART BUTTON & PROMPT STYLES */
+#inGameRestartBtn {
+  padding: 6px 12px;
+  font-size: 12px;
+  border-color: var(--neon-orange);
+  color: var(--neon-orange);
+  box-shadow: 0 0 10px rgba(255, 138, 0, 0.3);
+}
+#inGameRestartBtn:hover {
+  background: var(--neon-orange);
+  color: #000;
+  box-shadow: 0 0 20px var(--neon-orange);
+}
+
+#restartPromptMsg {
+  font-size: 32px;
+  color: var(--neon-cyan);
+  text-shadow: 0 0 20px var(--neon-cyan);
+  text-align: center;
+}
+
+#declineRestartBtn:hover {
+  background: #ff4444 !important;
+  color: #fff !important;
+  box-shadow: 0 0 20px #ff4444 !important;
+}

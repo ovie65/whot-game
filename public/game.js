@@ -7,7 +7,7 @@ let myRoomCode = null;
 
 const $ = (id) => document.getElementById(id);
 
-// --- SESSION MANAGEMENT (20 MIN AUTO-SAVE) ---
+// --- SESSION MANAGEMENT ---
 const SESSION_KEY = 'whot_neon_session';
 const SESSION_DURATION = 20 * 60 * 1000;
 
@@ -28,14 +28,12 @@ function clearSession() {
   localStorage.removeItem(SESSION_KEY);
 }
 
-// Auto-rejoin on page load/refresh
 window.onload = () => {
   const session = getSession();
   if (session) {
     socket.emit('rejoin', { code: session.code, index: session.index }, (res) => {
       if (res && res.ok) {
         myRoomCode = session.code;
-        // UI will update automatically when 'state' arrives
       } else {
         clearSession();
       }
@@ -136,14 +134,43 @@ function runDeal() {
   }, 1300);
 }
 
-// --- RESTART GAME ---
+// --- RESTART LOGIC ---
+// 1. In-game restart button (during play)
+$('inGameRestartBtn').onclick = () => {
+  socket.emit('requestRestart');
+  showBanner('Restart requested...', 'callout');
+};
+
+// 2. Win screen restart button
 $('restartBtn').onclick = () => {
   socket.emit('restart');
 };
 
 socket.on('gameRestarted', () => {
-  dealDone = false; // Allow deal animation to play again
+  dealDone = false;
   $('winOverlay').classList.add('hidden');
+});
+
+// 3. Opponent requested restart (Show prompt)
+socket.on('restartRequested', () => {
+  $('restartPromptOverlay').classList.remove('hidden');
+});
+
+$('acceptRestartBtn').onclick = () => {
+  socket.emit('respondRestart', { accept: true });
+  $('restartPromptOverlay').classList.add('hidden');
+};
+
+$('declineRestartBtn').onclick = () => {
+  socket.emit('respondRestart', { accept: false });
+  $('restartPromptOverlay').classList.add('hidden');
+};
+
+// 4. Forfeit declared (You asked, they declined)
+socket.on('forfeitDeclared', () => {
+  $('winOverlay').classList.remove('hidden');
+  $('winMsg').textContent = '🏳️ YOU FORFEITED!';
+  $('winMsg').style.color = 'var(--neon-magenta)';
 });
 
 // --- GAME STATE ---
@@ -152,7 +179,6 @@ socket.on('state', (s) => {
   $('game').classList.remove('hidden');
   myIndex = s.myIndex;
 
-  // Save session once we know our index
   if (myRoomCode) saveSession(myRoomCode, s.myIndex);
 
   $('oppCount').textContent = s.oppHandCount;
@@ -246,16 +272,8 @@ socket.on('state', (s) => {
   if (!dealDone) { dealDone = true; runDeal(); }
 });
 
-socket.on('opponentLeft', () => { 
-  // Don't clear session immediately, let them rejoin if it was a blip
-  // But if they reload, they'll see this. We'll just alert for now.
-  // alert('Opponent left the game.'); 
-});
-
-socket.on('opponentRejoined', () => {
-  // Optional: show a small callout
-  showBanner('Opponent Reconnected!', 'callout');
-});
+socket.on('opponentLeft', () => { });
+socket.on('opponentRejoined', () => { showBanner('Opponent Reconnected!', 'callout'); });
 
 // --- HELPERS ---
 function cardHTML(card) {
