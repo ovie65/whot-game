@@ -204,15 +204,16 @@ body {
   #pendingShapeIndicator { width: 45px; height: 45px; font-size: 24px; }
   #pendingShapeIndicator .shape.circle-glyph { font-size: 34px; }
 
-  /* CALLOUT BANNER (compact on phone, moved to middle gap) */
+  /* CALLOUT BANNER — one straight line on phone */
   #callout { top: 42%; }
   #calloutText {
-    font-size: 15px;
-    padding: 8px 14px;
-    max-width: 86vw;
-    white-space: normal;
-    word-break: normal;
-    line-height: 1.25;
+    font-size: 13px;
+    padding: 6px 12px;
+    max-width: 92vw;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.2;
     letter-spacing: 0.3px;
     border-width: 2px;
     border-radius: 10px;
