@@ -166,20 +166,69 @@ body {
 
 /* MOBILE */
 @media (max-width: 768px) {
+  /* LOBBY */
+  #lobby { padding: 20px 16px; gap: 20px; }
+  .neon-title { font-size: 2.2rem; letter-spacing: 2px; text-align: center; }
+  .neon-sub { display: block; margin-top: 4px; }
+  #lobbyActions { flex-direction: column; align-items: center; width: 100%; }
+  .neon-btn { width: 100%; max-width: 260px; text-align: center; }
+  #joinBox { display: flex; gap: 10px; width: 100%; max-width: 260px; justify-content: center; }
+  #codeInput { width: 120px; font-size: 18px; letter-spacing: 4px; padding: 10px; }
+  #roomInfo { font-size: 15px; text-align: center; padding: 0 10px; }
+
+  /* GAME LAYOUT */
   #main-layout { flex-direction: column; }
-  #chat-area { width: 100%; height: 200px; }
-  .card { width: 50px; height: 75px; }
+  #chat-area { width: 100%; height: 180px; }
+
+  /* TOP BAR */
+  .stat-box { padding: 6px 10px; font-size: 12px; }
+  #turnIndicator { font-size: 11px; padding: 6px 10px; }
+
+  /* CARDS */
+  .card { width: 52px; height: 78px; }
   .card .num { font-size: 18px; }
-  .card .shape { font-size: 16px; }
-  .shape.circle-glyph { font-size: 28px; }
+  .card .shape { font-size: 18px; }
+  .shape.circle-glyph { font-size: 30px; }
   .card.whot .whot-text { font-size: 9px; }
-  .card.whot .whot-number { font-size: 14px; }
+  .card.whot .whot-number { font-size: 13px; }
+  .hand { min-height: 90px; gap: 6px; padding: 6px; }
+
+  /* CENTER PILE */
   #center { gap: 20px; }
   .card-pile, #discardPile .card { width: 65px; height: 95px; }
   #discardPile .card .num { font-size: 24px; }
   #discardPile .card .shape { font-size: 24px; }
   #discardPile .card .shape.circle-glyph { font-size: 38px; }
+
+  /* PENDING SHAPE */
   #pendingShapeIndicator { width: 45px; height: 45px; font-size: 24px; }
   #pendingShapeIndicator .shape.circle-glyph { font-size: 34px; }
-  #calloutText { font-size: 20px; padding: 8px 16px; }
+
+  /* CALLOUT BANNER (compact on phone) */
+  #callout { top: 12%; }
+  #calloutText {
+    font-size: 15px;
+    padding: 8px 14px;
+    max-width: 86vw;
+    white-space: normal;
+    word-break: normal;
+    line-height: 1.25;
+    letter-spacing: 0.3px;
+    border-width: 2px;
+    border-radius: 10px;
+  }
+
+  /* SHAPE PICKER */
+  .shape-btn { width: 60px; height: 60px; font-size: 30px; }
+  .shapes { gap: 12px; }
+  #shapePicker h2 { font-size: 18px; padding: 0 20px; text-align: center; }
+
+  /* LAST CARD / WIN OVERLAYS */
+  #lastCardMsg { font-size: 28px; }
+  #lastCardTimer { font-size: 16px; }
+  #winMsg { font-size: 32px; }
+
+  /* DEAL */
+  .deck-stack { font-size: 60px; }
+  .deal-text { font-size: 16px; }
 }
