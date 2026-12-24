@@ -11,7 +11,6 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 const SHAPES = ['circle', 'triangle', 'square', 'cross', 'star'];
 
-// Random taunts when an opponent tries to bypass a forced pick / whot shape
 const TAUNTS = [
   'Oga, pick that card! 😤',
   'Nne damn you, pick that card! 😭',
@@ -103,20 +102,21 @@ function nextTurn(state) {
 function emitCallout(roomId, text) {
   const room = rooms[roomId];
   if (!room) return;
-  room.players.forEach(pid => io.to(pid).emit('callout', text));
+  room.players.forEach(pid => { if(pid) io.to(pid).emit('callout', text); });
 }
 
 function emitTaunt(roomId) {
   const room = rooms[roomId];
   if (!room) return;
   const text = TAUNTS[Math.floor(Math.random() * TAUNTS.length)];
-  room.players.forEach(pid => io.to(pid).emit('taunt', text));
+  room.players.forEach(pid => { if(pid) io.to(pid).emit('taunt', text); });
 }
 
 function broadcastState(roomId) {
   const room = rooms[roomId];
   if (!room) return;
   room.players.forEach((pid, idx) => {
+    if (!pid) return;
     const me = idx;
     const opp = 1 - idx;
     io.to(pid).emit('state', {
@@ -141,7 +141,7 @@ io.on('connection', (socket) => {
   socket.on('create', (cb) => {
     let code;
     do { code = genRoomCode(); } while (rooms[code]);
-    rooms[code] = { players: [socket.id], state: null };
+    rooms[code] = { players: [socket.id, null], state: null };
     socket.currentRoom = code;
     cb({ ok: true, code });
   });
@@ -150,11 +150,61 @@ io.on('connection', (socket) => {
     code = (code || '').toUpperCase();
     const room = rooms[code];
     if (!room) return cb({ ok: false, error: 'Room not found' });
-    if (room.players.length >= 2) return cb({ ok: false, error: 'Room full' });
-    room.players.push(socket.id);
+    if (room.players[1] !== null) return cb({ ok: false, error: 'Room full' });
+    
+    room.players[1] = socket.id;
     socket.currentRoom = code;
     cb({ ok: true, code });
+    
+    if (!room.state) newGame(code);
+    broadcastState(code);
+  });
+
+  // REJOIN: For page refreshes within 20 mins
+  socket.on('rejoin', ({ code, index }, cb) => {
+    code = (code || '').toUpperCase();
+    const room = rooms[code];
+    if (!room || room.players[index] !== null) {
+      return cb ? cb({ ok: false }) : null;
+    }
+    
+    room.players[index] = socket.id;
+    socket.currentRoom = code;
+    clearTimeout(room.cleanupTimer);
+    
+    if (cb) cb({ ok: true });
+    
+    // Tell the other player someone is back
+    const opp = 1 - index;
+    if (room.players[opp]) io.to(room.players[opp]).emit('opponentRejoined');
+    
+    // Send state to the rejoined player
+    const me = index;
+    const oppIdx = 1 - index;
+    io.to(socket.id).emit('state', {
+      myHand: room.state.hands[me],
+      oppHandCount: room.state.hands[oppIdx].length,
+      topDiscard: room.state.discard[room.state.discard.length - 1],
+      deckCount: room.state.deck.length,
+      myTurn: room.state.currentTurn === me,
+      pendingShape: room.state.pendingShape,
+      pendingPick: room.state.pendingPick,
+      pendingPickSource: room.state.pendingPickSource,
+      winner: room.state.winner,
+      myIndex: me,
+      lastCardDeclared: room.state.lastCardDeclared[me],
+    });
+  });
+
+  // RESTART: Start a new round with the same players
+  socket.on('restart', () => {
+    const code = socket.currentRoom;
+    if (!code || !rooms[code]) return;
+    
     newGame(code);
+    rooms[code].state.lastCardDeclared = [false, false];
+    
+    io.to(code).emit('gameRestarted');
     broadcastState(code);
   });
 
@@ -171,7 +221,6 @@ io.on('connection', (socket) => {
 
     if (!canPlay(card, top, room.state.pendingShape)) return;
 
-    // STRICT STACKING: must play matching source if a pick is pending
     if (room.state.pendingPick > 0) {
       const mustPlay = room.state.pendingPickSource === 'two' ? 2 : 5;
       if (card.number !== mustPlay) return;
@@ -220,7 +269,7 @@ io.on('connection', (socket) => {
     if (shape === 'whot') {
       nextTurn(room.state);
     } else if (num === 1) {
-      // hold on: same player plays again
+      // hold on
     } else if (num === 2) {
       room.state.pendingPick += 2;
       room.state.pendingPickSource = 'two';
@@ -241,7 +290,6 @@ io.on('connection', (socket) => {
     broadcastState(socket.currentRoom);
   });
 
-  // Opponent tried to tap a card they were NOT allowed to tap (bypass a pick / whot shape)
   socket.on('illegalBypass', () => {
     if (socket.currentRoom) emitTaunt(socket.currentRoom);
   });
@@ -276,15 +324,29 @@ io.on('connection', (socket) => {
   socket.on('chat', (msg) => {
     const room = rooms[socket.currentRoom];
     if (room) {
-      room.players.forEach(pid => io.to(pid).emit('chat', { sender: socket.id, msg }));
+      room.players.forEach(pid => { if(pid) io.to(pid).emit('chat', { sender: socket.id, msg }); });
     }
   });
 
   socket.on('disconnect', () => {
     const code = socket.currentRoom;
     if (!code || !rooms[code]) return;
-    io.to(code).emit('opponentLeft');
-    delete rooms[code];
+    
+    const idx = rooms[code].players.indexOf(socket.id);
+    if (idx !== -1) {
+      rooms[code].players[idx] = null; // Vacate the seat
+      const opp = 1 - idx;
+      if (rooms[code].players[opp]) {
+        io.to(rooms[code].players[opp]).emit('opponentLeft');
+      }
+      
+      // Start 20-minute timer to wipe the room if no one rejoins
+      rooms[code].cleanupTimer = setTimeout(() => {
+        if (rooms[code] && !rooms[code].players[0] && !rooms[code].players[1]) {
+          delete rooms[code];
+        }
+      }, 20 * 60 * 1000);
+    }
   });
 });
 

@@ -3,8 +3,45 @@ let myIndex = null;
 let pendingPlay = null;
 let lastCardTimer = null;
 let dealDone = false;
+let myRoomCode = null;
 
 const $ = (id) => document.getElementById(id);
+
+// --- SESSION MANAGEMENT (20 MIN AUTO-SAVE) ---
+const SESSION_KEY = 'whot_neon_session';
+const SESSION_DURATION = 20 * 60 * 1000;
+
+function saveSession(code, index) {
+  localStorage.setItem(SESSION_KEY, JSON.stringify({ code, index, time: Date.now() }));
+}
+function getSession() {
+  const raw = localStorage.getItem(SESSION_KEY);
+  if (!raw) return null;
+  const session = JSON.parse(raw);
+  if (Date.now() - session.time > SESSION_DURATION) {
+    localStorage.removeItem(SESSION_KEY);
+    return null;
+  }
+  return session;
+}
+function clearSession() {
+  localStorage.removeItem(SESSION_KEY);
+}
+
+// Auto-rejoin on page load/refresh
+window.onload = () => {
+  const session = getSession();
+  if (session) {
+    socket.emit('rejoin', { code: session.code, index: session.index }, (res) => {
+      if (res && res.ok) {
+        myRoomCode = session.code;
+        // UI will update automatically when 'state' arrives
+      } else {
+        clearSession();
+      }
+    });
+  }
+};
 
 // --- CHAT ---
 const chatInput = $('chat-input');
@@ -46,12 +83,24 @@ socket.on('taunt', (text) => showBanner(text, 'taunt'));
 
 // --- LOBBY ---
 $('createBtn').onclick = () => socket.emit('create', (res) => {
-  if (res.ok) $('roomInfo').innerHTML = `Room created! Share code: <b style="color:var(--neon-gold)">${res.code}</b><br/>Waiting for opponent…`;
+  if (res.ok) {
+    myRoomCode = res.code;
+    saveSession(res.code, 0);
+    $('roomInfo').innerHTML = `Room created! Share code: <b style="color:var(--neon-gold)">${res.code}</b><br/>Waiting for opponent…`;
+  }
 });
+
 $('joinBtn').onclick = () => {
   const code = $('codeInput').value.trim().toUpperCase();
   if (!code) return;
-  socket.emit('join', code, (res) => { if (!res.ok) $('roomInfo').textContent = '❌ ' + res.error; });
+  socket.emit('join', code, (res) => { 
+    if (res.ok) {
+      myRoomCode = code;
+      $('roomInfo').textContent = '';
+    } else {
+      $('roomInfo').textContent = '❌ ' + res.error;
+    }
+  });
 };
 
 // --- LAST CARD ---
@@ -87,11 +136,24 @@ function runDeal() {
   }, 1300);
 }
 
+// --- RESTART GAME ---
+$('restartBtn').onclick = () => {
+  socket.emit('restart');
+};
+
+socket.on('gameRestarted', () => {
+  dealDone = false; // Allow deal animation to play again
+  $('winOverlay').classList.add('hidden');
+});
+
 // --- GAME STATE ---
 socket.on('state', (s) => {
   $('lobby').classList.add('hidden');
   $('game').classList.remove('hidden');
   myIndex = s.myIndex;
+
+  // Save session once we know our index
+  if (myRoomCode) saveSession(myRoomCode, s.myIndex);
 
   $('oppCount').textContent = s.oppHandCount;
   $('deckCount').textContent = s.deckCount;
@@ -144,7 +206,6 @@ socket.on('state', (s) => {
     return a.card.number - b.card.number;
   });
 
-  // Is the current player under a forced obligation? (pending pick OR whot shape called)
   const hasObligation = s.pendingPick > 0 || (s.pendingShape && s.topDiscard && s.topDiscard.shape === 'whot');
 
   sortedHand.forEach(({ card, idx }) => {
@@ -158,7 +219,6 @@ socket.on('state', (s) => {
       c.classList.add('playable');
       c.onclick = () => tryPlay(idx, card);
     } else if (s.myTurn) {
-      // Tap allowed even if illegal so we can trigger the taunt on bypass attempts
       c.onclick = () => {
         if (hasObligation) {
           socket.emit('illegalBypass');
@@ -186,7 +246,16 @@ socket.on('state', (s) => {
   if (!dealDone) { dealDone = true; runDeal(); }
 });
 
-socket.on('opponentLeft', () => { alert('Opponent left the game.'); location.reload(); });
+socket.on('opponentLeft', () => { 
+  // Don't clear session immediately, let them rejoin if it was a blip
+  // But if they reload, they'll see this. We'll just alert for now.
+  // alert('Opponent left the game.'); 
+});
+
+socket.on('opponentRejoined', () => {
+  // Optional: show a small callout
+  showBanner('Opponent Reconnected!', 'callout');
+});
 
 // --- HELPERS ---
 function cardHTML(card) {
