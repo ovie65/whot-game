@@ -135,13 +135,11 @@ function runDeal() {
 }
 
 // --- RESTART LOGIC ---
-// 1. In-game restart button (during play)
 $('inGameRestartBtn').onclick = () => {
   socket.emit('requestRestart');
   showBanner('Restart requested...', 'callout');
 };
 
-// 2. Win screen restart button
 $('restartBtn').onclick = () => {
   socket.emit('restart');
 };
@@ -151,7 +149,6 @@ socket.on('gameRestarted', () => {
   $('winOverlay').classList.add('hidden');
 });
 
-// 3. Opponent requested restart (Show prompt)
 socket.on('restartRequested', () => {
   $('restartPromptOverlay').classList.remove('hidden');
 });
@@ -166,7 +163,6 @@ $('declineRestartBtn').onclick = () => {
   $('restartPromptOverlay').classList.add('hidden');
 };
 
-// 4. Forfeit declared (You asked, they declined)
 socket.on('forfeitDeclared', () => {
   $('winOverlay').classList.remove('hidden');
   $('winMsg').textContent = '🏳️ YOU FORFEITED!';
@@ -233,13 +229,15 @@ socket.on('state', (s) => {
   });
 
   const hasObligation = s.pendingPick > 0 || (s.pendingShape && s.topDiscard && s.topDiscard.shape === 'whot');
+  const handLength = s.myHand.length;
 
   sortedHand.forEach(({ card, idx }) => {
     const c = document.createElement('div');
     c.className = `card ${card.shape}`;
     c.innerHTML = cardHTML(card);
 
-    const legal = s.myTurn && canPlayClient(card, s.topDiscard, s.pendingShape, s.pendingPick, s.pendingPickSource);
+    // Pass handLength to canPlayClient to enforce the last card rule
+    const legal = s.myTurn && canPlayClient(card, s.topDiscard, s.pendingShape, s.pendingPick, s.pendingPickSource, handLength);
 
     if (legal) {
       c.classList.add('playable');
@@ -287,12 +285,20 @@ function shapeGlyph(s) {
   return { circle: '●', triangle: '▲', square: '■', cross: '✖', star: '★', whot: 'W' }[s] || '';
 }
 
-function canPlayClient(card, top, pendingShape, pendingPick, pendingPickSource) {
+function canPlayClient(card, top, pendingShape, pendingPick, pendingPickSource, handLength) {
+  // LAST CARD RULE: Cannot check up with an action card
+  if (handLength === 1) {
+    if ([1, 2, 5, 8, 14].includes(card.number) || card.shape === 'whot') return false;
+  }
+
   if (!top) return true;
+  
+  // Strict stacking/defense
   if (pendingPick > 0) {
     const mustPlay = pendingPickSource === 'two' ? 2 : 5;
     return card.number === mustPlay;
   }
+  
   if (card.shape === 'whot') return true;
   const ref = pendingShape || top.shape;
   if (card.shape === ref) return true;

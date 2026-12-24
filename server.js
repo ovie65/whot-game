@@ -10,6 +10,7 @@ const io = new Server(server);
 app.use(express.static(path.join(__dirname, 'public')));
 
 const SHAPES = ['circle', 'triangle', 'square', 'cross', 'star'];
+const ACTION_CARDS = [1, 2, 5, 8, 14];
 
 const TAUNTS = [
   'Oga, pick that card! 😤',
@@ -61,7 +62,7 @@ function newGame(roomId) {
     hands[1].push(deck.pop());
   }
   let first;
-  do { first = deck.pop(); } while (first.shape === 'whot' || [1, 2, 5, 8, 14].includes(first.number));
+  do { first = deck.pop(); } while (first.shape === 'whot' || ACTION_CARDS.includes(first.number));
 
   rooms[roomId].state = {
     deck,
@@ -194,7 +195,6 @@ io.on('connection', (socket) => {
     });
   });
 
-  // RESTART REQUEST
   socket.on('requestRestart', () => {
     const room = rooms[socket.currentRoom];
     if (!room || !room.state) return;
@@ -208,7 +208,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  // RESTART RESPONSE
   socket.on('respondRestart', ({ accept }) => {
     const room = rooms[socket.currentRoom];
     if (!room || room.pendingRestart === null) return;
@@ -224,7 +223,6 @@ io.on('connection', (socket) => {
       broadcastState(socket.currentRoom);
     } else {
       room.pendingRestart = null;
-      // Responder declined -> Requester forfeits. Responder wins.
       room.state.winner = responder; 
       
       io.to(room.players[requester]).emit('forfeitDeclared');
@@ -243,8 +241,16 @@ io.on('connection', (socket) => {
     if (!card) return;
     const top = room.state.discard[room.state.discard.length - 1];
 
+    // LAST CARD RULE: Cannot check up with an action card
+    if (hand.length === 1) {
+      if (ACTION_CARDS.includes(card.number) || card.shape === 'whot') {
+        return; // Reject the play
+      }
+    }
+
     if (!canPlay(card, top, room.state.pendingShape)) return;
 
+    // STRICT DEFENSE: If there is a pending pick, you MUST play the exact matching number (2 or 5).
     if (room.state.pendingPick > 0) {
       const mustPlay = room.state.pendingPickSource === 'two' ? 2 : 5;
       if (card.number !== mustPlay) return;
@@ -272,12 +278,13 @@ io.on('connection', (socket) => {
     const num = card.number;
     const shape = card.shape;
 
+    // ---- CALLOUTS ----
     if (shape === 'whot') {
       emitCallout(socket.currentRoom, `🃏 WHOT! → ${chosenShape.toUpperCase()}`);
     } else if (defending && num === 2) {
-      emitCallout(socket.currentRoom, '🛡 DEFENDED! +2 STACKED');
+      emitCallout(socket.currentRoom, '🛡 PICK 2 CANCELLED!');
     } else if (defending && num === 5) {
-      emitCallout(socket.currentRoom, '🛡 DEFENDED! +3 STACKED');
+      emitCallout(socket.currentRoom, '🛡 PICK 3 CANCELLED!');
     } else if (num === 1) {
       emitCallout(socket.currentRoom, '✋ HOLD ON!');
     } else if (num === 2) {
@@ -290,17 +297,30 @@ io.on('connection', (socket) => {
       emitCallout(socket.currentRoom, '🛒 GENERAL MARKET!');
     }
 
+    // ---- EFFECTS ----
     if (shape === 'whot') {
       nextTurn(room.state);
     } else if (num === 1) {
-      // hold on
+      // hold on: same player plays again
     } else if (num === 2) {
-      room.state.pendingPick += 2;
-      room.state.pendingPickSource = 'two';
+      if (defending) {
+        // CANCEL RULE: Reset pick to 0
+        room.state.pendingPick = 0;
+        room.state.pendingPickSource = null;
+      } else {
+        room.state.pendingPick = 2;
+        room.state.pendingPickSource = 'two';
+      }
       nextTurn(room.state);
     } else if (num === 5) {
-      room.state.pendingPick += 3;
-      room.state.pendingPickSource = 'five';
+      if (defending) {
+        // CANCEL RULE: Reset pick to 0
+        room.state.pendingPick = 0;
+        room.state.pendingPickSource = null;
+      } else {
+        room.state.pendingPick = 3;
+        room.state.pendingPickSource = 'five';
+      }
       nextTurn(room.state);
     } else if (num === 8) {
       nextTurn(room.state);
