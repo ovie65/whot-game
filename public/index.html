@@ -1,0 +1,85 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Whot Neon</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="lobby">
+    <h1 class="neon-title">DIVINE PRIVATE <span class="neon-sub">WHOT GAMES</span></h1>
+    <div id="lobbyActions">
+      <button id="createBtn" class="neon-btn">Create Room</button>
+      <div id="joinBox">
+        <input id="codeInput" maxlength="4" placeholder="CODE" />
+        <button id="joinBtn" class="neon-btn">Join</button>
+      </div>
+    </div>
+    <div id="roomInfo"></div>
+  </div>
+
+  <div id="game" class="hidden">
+    <div id="main-layout">
+      <div id="game-area">
+        <div id="topBar">
+          <div class="stat-box">Opponent: <span id="oppCount">0</span> cards</div>
+          <div id="turnIndicator" class="stat-box">Waiting…</div>
+          <div class="stat-box">Deck: <span id="deckCount">0</span></div>
+        </div>
+
+        <div id="opponentHand" class="hand"></div>
+
+        <div id="center">
+          <div id="drawPile" class="card-pile" title="Draw">🂠</div>
+          <div id="discardPile" class="card-pile"></div>
+          <div id="pendingShapeIndicator" class="hidden"></div>
+        </div>
+
+        <div id="myHand" class="hand"></div>
+      </div>
+
+      <div id="chat-area">
+        <div id="chat-header">💬 Room Chat</div>
+        <div id="chat-messages"></div>
+        <div id="chat-input-area">
+          <input type="text" id="chat-input" placeholder="Say something..." autocomplete="off" />
+          <button id="chat-send">Send</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="callout" class="hidden"><span id="calloutText"></span></div>
+
+    <div id="dealOverlay" class="overlay hidden">
+      <div class="deck-stack">🂠</div>
+      <div class="deal-text">Shuffling & Dealing…</div>
+    </div>
+
+    <div id="shapePicker" class="overlay hidden">
+      <h2>Whot played! Pick the next shape:</h2>
+      <div class="shapes">
+        <button data-shape="circle" class="shape-btn circle">●</button>
+        <button data-shape="triangle" class="shape-btn triangle">▲</button>
+        <button data-shape="square" class="shape-btn square">■</button>
+        <button data-shape="cross" class="shape-btn cross">✖</button>
+        <button data-shape="star" class="shape-btn star">★</button>
+      </div>
+    </div>
+
+    <div id="lastCardOverlay" class="overlay hidden">
+      <h1 id="lastCardMsg">⚠️ Say "LAST CARD"!</h1>
+      <p id="lastCardTimer">You have 5 seconds...</p>
+      <button id="declareLastCardBtn" class="neon-btn">LAST CARD!</button>
+    </div>
+
+    <div id="winOverlay" class="overlay hidden">
+      <h1 id="winMsg"></h1>
+      <button onclick="location.reload()" class="neon-btn">Play Again</button>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

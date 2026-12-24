@@ -1,0 +1,234 @@
+const socket = io();
+let myIndex = null;
+let pendingPlay = null;
+let lastCardTimer = null;
+let dealDone = false;
+
+const $ = (id) => document.getElementById(id);
+
+// --- CHAT ---
+const chatInput = $('chat-input');
+const chatSend = $('chat-send');
+const chatMessages = $('chat-messages');
+
+function sendMessage() {
+  const msg = chatInput.value.trim();
+  if (msg) { socket.emit('chat', msg); chatInput.value = ''; }
+}
+chatSend.onclick = sendMessage;
+chatInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendMessage(); });
+
+socket.on('chat', (data) => {
+  const isMe = data.sender === socket.id;
+  const div = document.createElement('div');
+  div.className = `message ${isMe ? 'me' : 'opponent'}`;
+  div.textContent = data.msg;
+  chatMessages.appendChild(div);
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+});
+
+// --- CALLOUT / TAUNT BANNER ---
+let bannerTimeout = null;
+function showBanner(text, type) {
+  const box = $('callout');
+  const span = $('calloutText');
+  box.classList.remove('hidden');
+  box.classList.toggle('taunt', type === 'taunt');
+  span.textContent = text;
+  span.style.animation = 'none';
+  void span.offsetWidth;
+  span.style.animation = '';
+  clearTimeout(bannerTimeout);
+  bannerTimeout = setTimeout(() => box.classList.add('hidden'), 1800);
+}
+socket.on('callout', (text) => showBanner(text, 'callout'));
+socket.on('taunt', (text) => showBanner(text, 'taunt'));
+
+// --- LOBBY ---
+$('createBtn').onclick = () => socket.emit('create', (res) => {
+  if (res.ok) $('roomInfo').innerHTML = `Room created! Share code: <b style="color:var(--neon-gold)">${res.code}</b><br/>Waiting for opponent…`;
+});
+$('joinBtn').onclick = () => {
+  const code = $('codeInput').value.trim().toUpperCase();
+  if (!code) return;
+  socket.emit('join', code, (res) => { if (!res.ok) $('roomInfo').textContent = '❌ ' + res.error; });
+};
+
+// --- LAST CARD ---
+$('declareLastCardBtn').onclick = () => {
+  socket.emit('declareLastCard');
+  $('lastCardOverlay').classList.add('hidden');
+  clearTimeout(lastCardTimer);
+};
+function startLastCardTimer() {
+  let seconds = 5;
+  $('lastCardTimer').textContent = `You have ${seconds} seconds...`;
+  lastCardTimer = setInterval(() => {
+    seconds--;
+    $('lastCardTimer').textContent = `You have ${seconds} seconds...`;
+    if (seconds <= 0) {
+      clearInterval(lastCardTimer);
+      $('lastCardOverlay').classList.add('hidden');
+      socket.emit('draw');
+    }
+  }, 1000);
+}
+
+// --- DEAL ANIMATION ---
+function runDeal() {
+  const ov = $('dealOverlay');
+  ov.classList.remove('hidden');
+  setTimeout(() => {
+    ov.classList.add('hidden');
+    document.querySelectorAll('#myHand .card, #opponentHand .card').forEach((c, i) => {
+      c.classList.add('deal-in');
+      c.style.animationDelay = (i * 0.08) + 's';
+    });
+  }, 1300);
+}
+
+// --- GAME STATE ---
+socket.on('state', (s) => {
+  $('lobby').classList.add('hidden');
+  $('game').classList.remove('hidden');
+  myIndex = s.myIndex;
+
+  $('oppCount').textContent = s.oppHandCount;
+  $('deckCount').textContent = s.deckCount;
+
+  const turnInd = $('turnIndicator');
+  if (s.myTurn) {
+    turnInd.textContent = "🟢 YOUR TURN";
+    turnInd.style.color = "var(--neon-green)";
+    turnInd.style.borderColor = "var(--neon-green)";
+  } else {
+    turnInd.textContent = "⏳ OPPONENT'S TURN";
+    turnInd.style.color = "var(--neon-magenta)";
+    turnInd.style.borderColor = "var(--neon-magenta)";
+  }
+
+  const opp = $('opponentHand');
+  opp.innerHTML = '';
+  for (let i = 0; i < s.oppHandCount; i++) {
+    const c = document.createElement('div');
+    c.className = 'card back';
+    opp.appendChild(c);
+  }
+
+  const dp = $('discardPile');
+  dp.innerHTML = '';
+  if (s.topDiscard) {
+    const c = document.createElement('div');
+    c.className = `card ${s.topDiscard.shape}`;
+    c.innerHTML = cardHTML(s.topDiscard);
+    dp.appendChild(c);
+  }
+
+  const psi = $('pendingShapeIndicator');
+  if (s.pendingShape && s.topDiscard && s.topDiscard.shape === 'whot') {
+    psi.className = s.pendingShape;
+    psi.innerHTML = `<span class="shape ${s.pendingShape}-glyph">${shapeGlyph(s.pendingShape)}</span>`;
+    psi.classList.remove('hidden');
+  } else {
+    psi.classList.add('hidden');
+  }
+
+  const mh = $('myHand');
+  mh.innerHTML = '';
+
+  const sortedHand = s.myHand.map((card, idx) => ({ card, idx }));
+  sortedHand.sort((a, b) => {
+    if (a.card.shape === 'whot' && b.card.shape !== 'whot') return 1;
+    if (a.card.shape !== 'whot' && b.card.shape === 'whot') return -1;
+    if (a.card.shape !== b.card.shape) return a.card.shape.localeCompare(b.card.shape);
+    return a.card.number - b.card.number;
+  });
+
+  // Is the current player under a forced obligation? (pending pick OR whot shape called)
+  const hasObligation = s.pendingPick > 0 || (s.pendingShape && s.topDiscard && s.topDiscard.shape === 'whot');
+
+  sortedHand.forEach(({ card, idx }) => {
+    const c = document.createElement('div');
+    c.className = `card ${card.shape}`;
+    c.innerHTML = cardHTML(card);
+
+    const legal = s.myTurn && canPlayClient(card, s.topDiscard, s.pendingShape, s.pendingPick, s.pendingPickSource);
+
+    if (legal) {
+      c.classList.add('playable');
+      c.onclick = () => tryPlay(idx, card);
+    } else if (s.myTurn) {
+      // Tap allowed even if illegal so we can trigger the taunt on bypass attempts
+      c.onclick = () => {
+        if (hasObligation) {
+          socket.emit('illegalBypass');
+          c.classList.add('shake');
+          setTimeout(() => c.classList.remove('shake'), 400);
+        }
+      };
+    }
+    mh.appendChild(c);
+  });
+
+  $('drawPile').onclick = () => { if (s.myTurn) socket.emit('draw'); };
+
+  if (s.winner !== null) {
+    $('winOverlay').classList.remove('hidden');
+    $('winMsg').textContent = s.winner === myIndex ? '🏆 YOU WON!' : '😢 YOU LOST';
+    $('winMsg').style.color = s.winner === myIndex ? 'var(--neon-gold)' : 'var(--neon-magenta)';
+  }
+
+  if (s.myHand.length === 1 && !s.lastCardDeclared && !s.myTurn) {
+    $('lastCardOverlay').classList.remove('hidden');
+    startLastCardTimer();
+  }
+
+  if (!dealDone) { dealDone = true; runDeal(); }
+});
+
+socket.on('opponentLeft', () => { alert('Opponent left the game.'); location.reload(); });
+
+// --- HELPERS ---
+function cardHTML(card) {
+  if (card.shape === 'whot') {
+    return `<div class="whot-text">WHOT</div><div class="whot-number">20</div><div class="shape star-glyph">★</div>`;
+  }
+  return `<div class="num">${card.number}</div><div class="shape ${card.shape}-glyph">${shapeGlyph(card.shape)}</div>`;
+}
+
+function shapeGlyph(s) {
+  return { circle: '●', triangle: '▲', square: '■', cross: '✖', star: '★', whot: 'W' }[s] || '';
+}
+
+function canPlayClient(card, top, pendingShape, pendingPick, pendingPickSource) {
+  if (!top) return true;
+  if (pendingPick > 0) {
+    const mustPlay = pendingPickSource === 'two' ? 2 : 5;
+    return card.number === mustPlay;
+  }
+  if (card.shape === 'whot') return true;
+  const ref = pendingShape || top.shape;
+  if (card.shape === ref) return true;
+  if (card.number === top.number) return true;
+  return false;
+}
+
+function tryPlay(idx, card) {
+  if (card.shape === 'whot') {
+    pendingPlay = { cardIndex: idx };
+    $('shapePicker').classList.remove('hidden');
+  } else {
+    socket.emit('play', { cardIndex: idx });
+  }
+}
+
+document.querySelectorAll('.shape-btn').forEach((btn) => {
+  btn.onclick = () => {
+    const chosen = btn.dataset.shape;
+    $('shapePicker').classList.add('hidden');
+    if (pendingPlay) {
+      socket.emit('play', { cardIndex: pendingPlay.cardIndex, chosenShape: chosen });
+      pendingPlay = null;
+    }
+  };
+});
