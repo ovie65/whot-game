@@ -19,6 +19,14 @@ const TAUNTS = [
   'No whine me, pick that card lol! 😂',
 ];
 
+// Server-side playlist (index order MUST match client)
+const PLAYLIST = [
+  { file: 'Chris_Brown_ft._DaVido_-_Blow_My_Mind.mp3', name: 'Blow My Mind - Chris Brown ft. Davido' },
+  { file: 'Ckay_ft._Joeboy_Kuami_Eugene_-_Love_Nwantinti_Remix.mp3', name: 'Love Nwantinti Remix - CKay ft. Joeboy' },
+  { file: 'CKay-By-Now.mp3', name: 'By Now - CKay' },
+  { file: 'Rema-Soundgasm.mp3', name: 'Soundgasm - Rema' }
+];
+
 const rooms = {};
 
 function genRoomCode() {
@@ -54,6 +62,17 @@ function shuffle(arr) {
   return arr;
 }
 
+// Tell both players which song to play (keeps them in sync)
+function emitMusic(roomId) {
+  const room = rooms[roomId];
+  if (!room || !room.state) return;
+  const idx = room.state.musicOrder[room.state.musicIndex];
+  const song = PLAYLIST[idx];
+  room.players.forEach(pid => {
+    if (pid) io.to(pid).emit('music', { index: room.state.musicIndex, file: song.file, name: song.name });
+  });
+}
+
 function newGame(roomId) {
   const deck = shuffle(buildDeck());
   const hands = [[], []];
@@ -74,9 +93,14 @@ function newGame(roomId) {
     pendingPickSource: null,
     winner: null,
     lastCardDeclared: [false, false],
+    musicOrder: shuffle([0, 1, 2, 3]),
+    musicIndex: 0,
   };
   rooms[roomId].pendingRestart = null;
   rooms[roomId].pendingRematch = null;
+
+  // Music starts here = only when both players are in the room
+  emitMusic(roomId);
 }
 
 function drawCards(state, playerIdx, count) {
@@ -154,11 +178,11 @@ io.on('connection', (socket) => {
     const room = rooms[code];
     if (!room) return cb({ ok: false, error: 'Room not found' });
     if (room.players[1] !== null) return cb({ ok: false, error: 'Room full' });
-    
+
     room.players[1] = socket.id;
     socket.currentRoom = code;
     cb({ ok: true, code });
-    
+
     if (!room.state) newGame(code);
     broadcastState(code);
   });
@@ -169,16 +193,16 @@ io.on('connection', (socket) => {
     if (!room || room.players[index] !== null) {
       return cb ? cb({ ok: false }) : null;
     }
-    
+
     room.players[index] = socket.id;
     socket.currentRoom = code;
     clearTimeout(room.cleanupTimer);
-    
+
     if (cb) cb({ ok: true });
-    
+
     const opp = 1 - index;
     if (room.players[opp]) io.to(room.players[opp]).emit('opponentRejoined');
-    
+
     const me = index;
     const oppIdx = 1 - index;
     io.to(socket.id).emit('state', {
@@ -196,12 +220,24 @@ io.on('connection', (socket) => {
     });
   });
 
+  // ---- MUSIC SYNC ----
+  socket.on('musicEnded', ({ index }) => {
+    const room = rooms[socket.currentRoom];
+    if (!room || !room.state) return;
+    // Only advance if the ended song matches the current one (prevents double-advance)
+    if (index === room.state.musicIndex) {
+      room.state.musicIndex = (room.state.musicIndex + 1) % room.state.musicOrder.length;
+      emitMusic(socket.currentRoom);
+    }
+  });
+
+  // ---- IN-GAME RESTART (during play) ----
   socket.on('requestRestart', () => {
     const room = rooms[socket.currentRoom];
     if (!room || !room.state) return;
     const me = room.players.indexOf(socket.id);
     if (me === -1) return;
-    
+
     room.pendingRestart = me;
     const opp = 1 - me;
     if (room.players[opp]) {
@@ -212,7 +248,7 @@ io.on('connection', (socket) => {
   socket.on('respondRestart', ({ accept }) => {
     const room = rooms[socket.currentRoom];
     if (!room || room.pendingRestart === null) return;
-    
+
     const requester = room.pendingRestart;
     const responder = room.players.indexOf(socket.id);
     if (responder === -1 || responder === requester) return;
@@ -224,18 +260,19 @@ io.on('connection', (socket) => {
       broadcastState(socket.currentRoom);
     } else {
       room.pendingRestart = null;
-      room.state.winner = responder; 
+      room.state.winner = responder;
       io.to(room.players[requester]).emit('forfeitDeclared');
       broadcastState(socket.currentRoom);
     }
   });
 
+  // ---- POST-GAME REMATCH ----
   socket.on('requestRematch', () => {
     const room = rooms[socket.currentRoom];
     if (!room || !room.state) return;
     const me = room.players.indexOf(socket.id);
     if (me === -1) return;
-    
+
     room.pendingRematch = me;
     const opp = 1 - me;
     if (room.players[opp]) {
@@ -246,7 +283,7 @@ io.on('connection', (socket) => {
   socket.on('respondRematch', ({ accept }) => {
     const room = rooms[socket.currentRoom];
     if (!room || room.pendingRematch === null) return;
-    
+
     const requester = room.pendingRematch;
     const responder = room.players.indexOf(socket.id);
     if (responder === -1 || responder === requester) return;
@@ -258,6 +295,9 @@ io.on('connection', (socket) => {
       io.to(socket.currentRoom).emit('rematchAccepted');
       broadcastState(socket.currentRoom);
     } else {
+      // Declined -> BOTH players return to lobby
+      room.state.winner = null;
+      room.state = null;
       room.players.forEach(pid => {
         if (pid) io.to(pid).emit('rematchDeclined');
       });
@@ -403,7 +443,7 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {
     const code = socket.currentRoom;
     if (!code || !rooms[code]) return;
-    
+
     const idx = rooms[code].players.indexOf(socket.id);
     if (idx !== -1) {
       rooms[code].players[idx] = null;
@@ -411,7 +451,7 @@ io.on('connection', (socket) => {
       if (rooms[code].players[opp]) {
         io.to(rooms[code].players[opp]).emit('opponentLeft');
       }
-      
+
       rooms[code].cleanupTimer = setTimeout(() => {
         if (rooms[code] && !rooms[code].players[0] && !rooms[code].players[1]) {
           delete rooms[code];

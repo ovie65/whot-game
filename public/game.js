@@ -7,42 +7,35 @@ let myRoomCode = null;
 
 const $ = (id) => document.getElementById(id);
 
-// --- MUSIC PLAYER LOGIC ---
-const playlist = [
-  { file: 'Chris_Brown_ft._DaVido_-_Blow_My_Mind.mp3', name: 'Blow My Mind - Chris Brown ft. Davido' },
-  { file: 'Ckay_ft._Joeboy_Kuami_Eugene_-_Love_Nwantinti_Remix.mp3', name: 'Love Nwantinti Remix - CKay ft. Joeboy' },
-  { file: 'CKay-By-Now.mp3', name: 'By Now - CKay' },
-  { file: 'Rema-Soundgasm.mp3', name: 'Soundgasm - Rema' }
-];
-
-let shuffledPlaylist = [];
-let currentSongIndex = 0;
+// --- MUSIC PLAYER LOGIC (server-driven, synced) ---
 const audio = document.getElementById('bgMusic');
+let lastMusicIndex = -1;
+let musicUnlocked = false;
 
-function shufflePlaylist() {
-  shuffledPlaylist = [...playlist].sort(() => Math.random() - 0.5);
-  currentSongIndex = 0;
+// Unlock audio on first user gesture (browser autoplay rule)
+function unlockMusic() {
+  if (musicUnlocked) return;
+  musicUnlocked = true;
+  audio.muted = true;
+  audio.src = 'music/CKay-By-Now.mp3';
+  audio.play().then(() => {
+    audio.pause();
+    audio.currentTime = 0;
+    audio.muted = false;
+  }).catch(() => {});
 }
 
-function playNextSong() {
-  if (shuffledPlaylist.length === 0) return;
-  const song = shuffledPlaylist[currentSongIndex];
-  audio.src = `music/${song.file}`;
-  document.getElementById('songName').textContent = song.name;
+socket.on('music', (data) => {
+  lastMusicIndex = data.index;
+  audio.src = `music/${data.file}`;
+  document.getElementById('songName').textContent = data.name;
   document.getElementById('nowPlaying').classList.remove('hidden');
-  
-  audio.play().catch(e => console.log("Music waiting for user interaction", e));
-}
-
-audio.addEventListener('ended', () => {
-  currentSongIndex = (currentSongIndex + 1) % shuffledPlaylist.length;
-  playNextSong();
+  audio.play().catch(() => {});
 });
 
-function startMusic() {
-  if (shuffledPlaylist.length === 0) shufflePlaylist();
-  playNextSong();
-}
+audio.addEventListener('ended', () => {
+  socket.emit('musicEnded', { index: lastMusicIndex });
+});
 
 function stopMusic() {
   audio.pause();
@@ -76,7 +69,7 @@ function goToLobby() {
   myRoomCode = null;
   myIndex = null;
   dealDone = false;
-  stopMusic(); 
+  stopMusic();
   $('game').classList.add('hidden');
   $('lobby').classList.remove('hidden');
   $('winOverlay').classList.add('hidden');
@@ -138,23 +131,25 @@ socket.on('callout', (text) => showBanner(text, 'callout'));
 socket.on('taunt', (text) => showBanner(text, 'taunt'));
 
 // --- LOBBY ---
-$('createBtn').onclick = () => socket.emit('create', (res) => {
-  if (res.ok) {
-    myRoomCode = res.code;
-    saveSession(res.code, 0);
-    $('roomInfo').innerHTML = `Room created! Share code: <b style="color:var(--neon-gold)">${res.code}</b><br/>Waiting for opponent…`;
-    startMusic(); // Start music on user interaction
-  }
-});
+$('createBtn').onclick = () => {
+  unlockMusic(); // unlock audio on gesture; music itself starts when both join
+  socket.emit('create', (res) => {
+    if (res.ok) {
+      myRoomCode = res.code;
+      saveSession(res.code, 0);
+      $('roomInfo').innerHTML = `Room created! Share code: <b style="color:var(--neon-gold)">${res.code}</b><br/>Waiting for opponent…`;
+    }
+  });
+};
 
 $('joinBtn').onclick = () => {
+  unlockMusic();
   const code = $('codeInput').value.trim().toUpperCase();
   if (!code) return;
-  socket.emit('join', code, (res) => { 
+  socket.emit('join', code, (res) => {
     if (res.ok) {
       myRoomCode = code;
       $('roomInfo').textContent = '';
-      startMusic(); // Start music on user interaction
     } else {
       $('roomInfo').textContent = '❌ ' + res.error;
     }
@@ -199,26 +194,22 @@ $('inGameRestartBtn').onclick = () => {
   socket.emit('requestRestart');
   showBanner('Restart requested...', 'callout');
 };
-
 $('acceptRestartBtn').onclick = () => {
   socket.emit('respondRestart', { accept: true });
   $('restartPromptOverlay').classList.add('hidden');
 };
-
 $('declineRestartBtn').onclick = () => {
   socket.emit('respondRestart', { accept: false });
   $('restartPromptOverlay').classList.add('hidden');
 };
-
 socket.on('restartRequested', () => {
   $('restartPromptOverlay').classList.remove('hidden');
 });
-
 socket.on('forfeitDeclared', () => {
   $('winOverlay').classList.remove('hidden');
   $('winMsg').textContent = '🏳️ YOU FORFEITED!';
   $('winMsg').style.color = 'var(--neon-magenta)';
-  stopMusic(); // Stop music on forfeit
+  stopMusic();
 });
 
 // --- POST-GAME REMATCH ---
@@ -226,30 +217,26 @@ $('restartBtn').onclick = () => {
   socket.emit('requestRematch');
   showBanner('Rematch requested...', 'callout');
 };
-
 socket.on('rematchRequested', () => {
   $('rematchPromptOverlay').classList.remove('hidden');
 });
-
 $('acceptRematchBtn').onclick = () => {
   socket.emit('respondRematch', { accept: true });
   $('rematchPromptOverlay').classList.add('hidden');
 };
-
 $('declineRematchBtn').onclick = () => {
   socket.emit('respondRematch', { accept: false });
   $('rematchPromptOverlay').classList.add('hidden');
 };
-
 socket.on('rematchAccepted', () => {
   dealDone = false;
   $('winOverlay').classList.add('hidden');
   $('rematchPromptOverlay').classList.add('hidden');
-  shufflePlaylist(); // Reshuffle on rematch
-  playNextSong();    // Start playing again
 });
-
 socket.on('rematchDeclined', () => {
+  // Both players return to lobby
+  $('winOverlay').classList.add('hidden');
+  $('rematchPromptOverlay').classList.add('hidden');
   goToLobby();
 });
 
@@ -343,7 +330,7 @@ socket.on('state', (s) => {
     $('winOverlay').classList.remove('hidden');
     $('winMsg').textContent = s.winner === myIndex ? '🏆 YOU WON!' : '😢 YOU LOST';
     $('winMsg').style.color = s.winner === myIndex ? 'var(--neon-gold)' : 'var(--neon-magenta)';
-    stopMusic(); // Stop music when game ends
+    stopMusic();
   }
 
   if (s.myHand.length === 1 && !s.lastCardDeclared && !s.myTurn) {
@@ -373,14 +360,11 @@ function canPlayClient(card, top, pendingShape, pendingPick, pendingPickSource, 
   if (handLength === 1) {
     if ([1, 2, 5, 8, 14].includes(card.number) || card.shape === 'whot') return false;
   }
-
   if (!top) return true;
-  
   if (pendingPick > 0) {
     const mustPlay = pendingPickSource === 'two' ? 2 : 5;
     return card.number === mustPlay;
   }
-  
   if (card.shape === 'whot') return true;
   const ref = pendingShape || top.shape;
   if (card.shape === ref) return true;
