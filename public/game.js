@@ -7,6 +7,49 @@ let myRoomCode = null;
 
 const $ = (id) => document.getElementById(id);
 
+// --- MUSIC PLAYER LOGIC ---
+const playlist = [
+  { file: 'Chris_Brown_ft._DaVido_-_Blow_My_Mind.mp3', name: 'Blow My Mind - Chris Brown ft. Davido' },
+  { file: 'Ckay_ft._Joeboy_Kuami_Eugene_-_Love_Nwantinti_Remix.mp3', name: 'Love Nwantinti Remix - CKay ft. Joeboy' },
+  { file: 'CKay-By-Now.mp3', name: 'By Now - CKay' },
+  { file: 'Rema-Soundgasm.mp3', name: 'Soundgasm - Rema' }
+];
+
+let shuffledPlaylist = [];
+let currentSongIndex = 0;
+const audio = document.getElementById('bgMusic');
+
+function shufflePlaylist() {
+  shuffledPlaylist = [...playlist].sort(() => Math.random() - 0.5);
+  currentSongIndex = 0;
+}
+
+function playNextSong() {
+  if (shuffledPlaylist.length === 0) return;
+  const song = shuffledPlaylist[currentSongIndex];
+  audio.src = `music/${song.file}`;
+  document.getElementById('songName').textContent = song.name;
+  document.getElementById('nowPlaying').classList.remove('hidden');
+  
+  audio.play().catch(e => console.log("Music waiting for user interaction", e));
+}
+
+audio.addEventListener('ended', () => {
+  currentSongIndex = (currentSongIndex + 1) % shuffledPlaylist.length;
+  playNextSong();
+});
+
+function startMusic() {
+  if (shuffledPlaylist.length === 0) shufflePlaylist();
+  playNextSong();
+}
+
+function stopMusic() {
+  audio.pause();
+  document.getElementById('nowPlaying').classList.add('hidden');
+}
+// ---------------------------
+
 // --- SESSION MANAGEMENT ---
 const SESSION_KEY = 'whot_neon_session';
 const SESSION_DURATION = 20 * 60 * 1000;
@@ -26,6 +69,21 @@ function getSession() {
 }
 function clearSession() {
   localStorage.removeItem(SESSION_KEY);
+}
+
+function goToLobby() {
+  clearSession();
+  myRoomCode = null;
+  myIndex = null;
+  dealDone = false;
+  stopMusic(); 
+  $('game').classList.add('hidden');
+  $('lobby').classList.remove('hidden');
+  $('winOverlay').classList.add('hidden');
+  $('rematchPromptOverlay').classList.add('hidden');
+  $('restartPromptOverlay').classList.add('hidden');
+  $('lastCardOverlay').classList.add('hidden');
+  $('roomInfo').textContent = '';
 }
 
 window.onload = () => {
@@ -85,6 +143,7 @@ $('createBtn').onclick = () => socket.emit('create', (res) => {
     myRoomCode = res.code;
     saveSession(res.code, 0);
     $('roomInfo').innerHTML = `Room created! Share code: <b style="color:var(--neon-gold)">${res.code}</b><br/>Waiting for opponent…`;
+    startMusic(); // Start music on user interaction
   }
 });
 
@@ -95,6 +154,7 @@ $('joinBtn').onclick = () => {
     if (res.ok) {
       myRoomCode = code;
       $('roomInfo').textContent = '';
+      startMusic(); // Start music on user interaction
     } else {
       $('roomInfo').textContent = '❌ ' + res.error;
     }
@@ -134,24 +194,11 @@ function runDeal() {
   }, 1300);
 }
 
-// --- RESTART LOGIC ---
+// --- IN-GAME RESTART ---
 $('inGameRestartBtn').onclick = () => {
   socket.emit('requestRestart');
   showBanner('Restart requested...', 'callout');
 };
-
-$('restartBtn').onclick = () => {
-  socket.emit('restart');
-};
-
-socket.on('gameRestarted', () => {
-  dealDone = false;
-  $('winOverlay').classList.add('hidden');
-});
-
-socket.on('restartRequested', () => {
-  $('restartPromptOverlay').classList.remove('hidden');
-});
 
 $('acceptRestartBtn').onclick = () => {
   socket.emit('respondRestart', { accept: true });
@@ -163,10 +210,47 @@ $('declineRestartBtn').onclick = () => {
   $('restartPromptOverlay').classList.add('hidden');
 };
 
+socket.on('restartRequested', () => {
+  $('restartPromptOverlay').classList.remove('hidden');
+});
+
 socket.on('forfeitDeclared', () => {
   $('winOverlay').classList.remove('hidden');
   $('winMsg').textContent = '🏳️ YOU FORFEITED!';
   $('winMsg').style.color = 'var(--neon-magenta)';
+  stopMusic(); // Stop music on forfeit
+});
+
+// --- POST-GAME REMATCH ---
+$('restartBtn').onclick = () => {
+  socket.emit('requestRematch');
+  showBanner('Rematch requested...', 'callout');
+};
+
+socket.on('rematchRequested', () => {
+  $('rematchPromptOverlay').classList.remove('hidden');
+});
+
+$('acceptRematchBtn').onclick = () => {
+  socket.emit('respondRematch', { accept: true });
+  $('rematchPromptOverlay').classList.add('hidden');
+};
+
+$('declineRematchBtn').onclick = () => {
+  socket.emit('respondRematch', { accept: false });
+  $('rematchPromptOverlay').classList.add('hidden');
+};
+
+socket.on('rematchAccepted', () => {
+  dealDone = false;
+  $('winOverlay').classList.add('hidden');
+  $('rematchPromptOverlay').classList.add('hidden');
+  shufflePlaylist(); // Reshuffle on rematch
+  playNextSong();    // Start playing again
+});
+
+socket.on('rematchDeclined', () => {
+  goToLobby();
 });
 
 // --- GAME STATE ---
@@ -236,7 +320,6 @@ socket.on('state', (s) => {
     c.className = `card ${card.shape}`;
     c.innerHTML = cardHTML(card);
 
-    // Pass handLength to canPlayClient to enforce the last card rule
     const legal = s.myTurn && canPlayClient(card, s.topDiscard, s.pendingShape, s.pendingPick, s.pendingPickSource, handLength);
 
     if (legal) {
@@ -260,6 +343,7 @@ socket.on('state', (s) => {
     $('winOverlay').classList.remove('hidden');
     $('winMsg').textContent = s.winner === myIndex ? '🏆 YOU WON!' : '😢 YOU LOST';
     $('winMsg').style.color = s.winner === myIndex ? 'var(--neon-gold)' : 'var(--neon-magenta)';
+    stopMusic(); // Stop music when game ends
   }
 
   if (s.myHand.length === 1 && !s.lastCardDeclared && !s.myTurn) {
@@ -286,14 +370,12 @@ function shapeGlyph(s) {
 }
 
 function canPlayClient(card, top, pendingShape, pendingPick, pendingPickSource, handLength) {
-  // LAST CARD RULE: Cannot check up with an action card
   if (handLength === 1) {
     if ([1, 2, 5, 8, 14].includes(card.number) || card.shape === 'whot') return false;
   }
 
   if (!top) return true;
   
-  // Strict stacking/defense
   if (pendingPick > 0) {
     const mustPlay = pendingPickSource === 'two' ? 2 : 5;
     return card.number === mustPlay;

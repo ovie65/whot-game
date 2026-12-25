@@ -76,6 +76,7 @@ function newGame(roomId) {
     lastCardDeclared: [false, false],
   };
   rooms[roomId].pendingRestart = null;
+  rooms[roomId].pendingRematch = null;
 }
 
 function drawCards(state, playerIdx, count) {
@@ -143,7 +144,7 @@ io.on('connection', (socket) => {
   socket.on('create', (cb) => {
     let code;
     do { code = genRoomCode(); } while (rooms[code]);
-    rooms[code] = { players: [socket.id, null], state: null, pendingRestart: null };
+    rooms[code] = { players: [socket.id, null], state: null, pendingRestart: null, pendingRematch: null };
     socket.currentRoom = code;
     cb({ ok: true, code });
   });
@@ -224,9 +225,42 @@ io.on('connection', (socket) => {
     } else {
       room.pendingRestart = null;
       room.state.winner = responder; 
-      
       io.to(room.players[requester]).emit('forfeitDeclared');
       broadcastState(socket.currentRoom);
+    }
+  });
+
+  socket.on('requestRematch', () => {
+    const room = rooms[socket.currentRoom];
+    if (!room || !room.state) return;
+    const me = room.players.indexOf(socket.id);
+    if (me === -1) return;
+    
+    room.pendingRematch = me;
+    const opp = 1 - me;
+    if (room.players[opp]) {
+      io.to(room.players[opp]).emit('rematchRequested', { from: me });
+    }
+  });
+
+  socket.on('respondRematch', ({ accept }) => {
+    const room = rooms[socket.currentRoom];
+    if (!room || room.pendingRematch === null) return;
+    
+    const requester = room.pendingRematch;
+    const responder = room.players.indexOf(socket.id);
+    if (responder === -1 || responder === requester) return;
+
+    room.pendingRematch = null;
+
+    if (accept) {
+      newGame(socket.currentRoom);
+      io.to(socket.currentRoom).emit('rematchAccepted');
+      broadcastState(socket.currentRoom);
+    } else {
+      room.players.forEach(pid => {
+        if (pid) io.to(pid).emit('rematchDeclined');
+      });
     }
   });
 
@@ -241,16 +275,14 @@ io.on('connection', (socket) => {
     if (!card) return;
     const top = room.state.discard[room.state.discard.length - 1];
 
-    // LAST CARD RULE: Cannot check up with an action card
     if (hand.length === 1) {
       if (ACTION_CARDS.includes(card.number) || card.shape === 'whot') {
-        return; // Reject the play
+        return;
       }
     }
 
     if (!canPlay(card, top, room.state.pendingShape)) return;
 
-    // STRICT DEFENSE: If there is a pending pick, you MUST play the exact matching number (2 or 5).
     if (room.state.pendingPick > 0) {
       const mustPlay = room.state.pendingPickSource === 'two' ? 2 : 5;
       if (card.number !== mustPlay) return;
@@ -278,7 +310,6 @@ io.on('connection', (socket) => {
     const num = card.number;
     const shape = card.shape;
 
-    // ---- CALLOUTS ----
     if (shape === 'whot') {
       emitCallout(socket.currentRoom, `🃏 WHOT! → ${chosenShape.toUpperCase()}`);
     } else if (defending && num === 2) {
@@ -297,14 +328,12 @@ io.on('connection', (socket) => {
       emitCallout(socket.currentRoom, '🛒 GENERAL MARKET!');
     }
 
-    // ---- EFFECTS ----
     if (shape === 'whot') {
       nextTurn(room.state);
     } else if (num === 1) {
-      // hold on: same player plays again
+      // hold on
     } else if (num === 2) {
       if (defending) {
-        // CANCEL RULE: Reset pick to 0
         room.state.pendingPick = 0;
         room.state.pendingPickSource = null;
       } else {
@@ -314,7 +343,6 @@ io.on('connection', (socket) => {
       nextTurn(room.state);
     } else if (num === 5) {
       if (defending) {
-        // CANCEL RULE: Reset pick to 0
         room.state.pendingPick = 0;
         room.state.pendingPickSource = null;
       } else {

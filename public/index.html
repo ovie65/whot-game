@@ -1,4 +1,4 @@
-<!doctype html>
+  <!doctype html>
 <html>
 <head>
 <meta charset="utf-8" />
@@ -8,7 +8,7 @@
 </head>
 <body>
   <div id="lobby">
-    <h1 class="neon-title">DIVINES PRIVATE <span class="neon-sub">WHOT GAMES</span></h1>
+    <h1 class="neon-title">WHOT <span class="neon-sub">NEON</span></h1>
     <div id="lobbyActions">
       <button id="createBtn" class="neon-btn">Create Room</button>
       <div id="joinBox">
@@ -43,6 +43,12 @@
       <div id="chat-area">
         <div id="chat-header">💬 Room Chat</div>
         <div id="chat-messages"></div>
+        
+        <!-- NOW PLAYING UI -->
+        <div id="nowPlaying" class="hidden">
+          🎵 <span id="songName">Loading...</span>
+        </div>
+
         <div id="chat-input-area">
           <input type="text" id="chat-input" placeholder="Say something..." autocomplete="off" />
           <button id="chat-send">Send</button>
@@ -74,7 +80,6 @@
       <button id="declareLastCardBtn" class="neon-btn">LAST CARD!</button>
     </div>
 
-    <!-- RESTART PROMPT OVERLAY (For the opponent) -->
     <div id="restartPromptOverlay" class="overlay hidden">
       <h1 id="restartPromptMsg">Opponent wants to restart!</h1>
       <p style="color: #ff4444; font-size: 14px; margin-top: -10px;">If you decline, they forfeit and you win.</p>
@@ -84,11 +89,23 @@
       </div>
     </div>
 
+    <div id="rematchPromptOverlay" class="overlay hidden">
+      <h1 id="rematchPromptMsg">Opponent wants a rematch!</h1>
+      <p style="color: var(--neon-cyan); font-size: 16px;">Agree to play again, or decline to return to lobby.</p>
+      <div style="display: flex; gap: 20px;">
+        <button id="acceptRematchBtn" class="neon-btn">Agree</button>
+        <button id="declineRematchBtn" class="neon-btn" style="border-color: #ff4444; color: #ff4444;">Decline</button>
+      </div>
+    </div>
+
     <div id="winOverlay" class="overlay hidden">
       <h1 id="winMsg"></h1>
       <button id="restartBtn" class="neon-btn">Restart Game</button>
     </div>
   </div>
+
+  <!-- HIDDEN AUDIO PLAYER -->
+  <audio id="bgMusic" preload="auto"></audio>
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="game.js"></script>
