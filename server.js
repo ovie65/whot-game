@@ -138,7 +138,7 @@ function emitTaunt(roomId) {
 
 function broadcastState(roomId) {
   const room = rooms[roomId];
-  if (!room || !room.state) return;   // <-- null guard added
+  if (!room || !room.state) return;
   room.players.forEach((pid, idx) => {
     if (!pid) return;
     const me = idx;
@@ -226,6 +226,7 @@ io.on('connection', (socket) => {
     }
   });
 
+  // ---- IN-GAME RESTART (during play) ----
   socket.on('requestRestart', () => {
     const room = rooms[socket.currentRoom];
     if (!room || !room.state) return;
@@ -260,6 +261,7 @@ io.on('connection', (socket) => {
     }
   });
 
+  // ---- POST-GAME REMATCH ----
   socket.on('requestRematch', () => {
     const room = rooms[socket.currentRoom];
     if (!room || !room.state) return;
@@ -288,10 +290,9 @@ io.on('connection', (socket) => {
       io.to(socket.currentRoom).emit('rematchAccepted');
       broadcastState(socket.currentRoom);
     } else {
-      // Declined -> BOTH players return to lobby.
-      // Do NOT null out room.state here (that was causing the stuck win screen).
-      // Just signal both clients; the room lingers and is cleaned up by the timer.
-      room.state.winner = null;
+      // Declined -> tell BOTH players to show a "Quit to Lobby" button.
+      // Don't touch room.state, don't set winner, don't null anything.
+      // Just a simple signal.
       room.players.forEach(pid => {
         if (pid) io.to(pid).emit('rematchDeclined');
       });

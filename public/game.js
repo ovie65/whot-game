@@ -99,7 +99,7 @@ function goToLobby() {
   $('game').classList.add('hidden');
   $('lobby').classList.remove('hidden');
   $('roomInfo').textContent = '';
-  resetRematchBtn();
+  resetRestartBtn();
 }
 
 window.onload = () => {
@@ -236,40 +236,64 @@ socket.on('forfeitDeclared', () => {
 });
 
 // --- POST-GAME REMATCH ---
-function resetRematchBtn() {
+function resetRestartBtn() {
   const btn = $('restartBtn');
   if (btn) {
     btn.textContent = 'Restart Game';
     btn.disabled = false;
     btn.style.opacity = '1';
+    btn.style.borderColor = '';
+    btn.style.color = '';
+    btn.style.boxShadow = '';
   }
 }
+
 $('restartBtn').onclick = () => {
+  const btn = $('restartBtn');
+  // If button says "Quit to Lobby", clicking it goes to lobby
+  if (btn.textContent === 'Quit to Lobby') {
+    goToLobby();
+    return;
+  }
+  // Otherwise it's a rematch request
   socket.emit('requestRematch');
-  $('restartBtn').textContent = 'Waiting for opponent…';
-  $('restartBtn').disabled = true;
-  $('restartBtn').style.opacity = '0.5';
+  btn.textContent = 'Waiting for opponent…';
+  btn.disabled = true;
+  btn.style.opacity = '0.5';
   showBanner('Rematch requested...', 'callout');
 };
+
 socket.on('rematchRequested', () => {
   $('rematchPromptOverlay').classList.remove('hidden');
 });
+
 $('acceptRematchBtn').onclick = () => {
   socket.emit('respondRematch', { accept: true });
   $('rematchPromptOverlay').classList.add('hidden');
 };
+
 $('declineRematchBtn').onclick = () => {
   socket.emit('respondRematch', { accept: false });
   $('rematchPromptOverlay').classList.add('hidden');
 };
+
 socket.on('rematchAccepted', () => {
   dealDone = false;
   $('winOverlay').classList.add('hidden');
   $('rematchPromptOverlay').classList.add('hidden');
-  resetRematchBtn();
+  resetRestartBtn();
 });
+
+// When opponent declines rematch -> change button to "Quit to Lobby"
 socket.on('rematchDeclined', () => {
-  goToLobby();
+  const btn = $('restartBtn');
+  btn.textContent = 'Quit to Lobby';
+  btn.disabled = false;
+  btn.style.opacity = '1';
+  btn.style.borderColor = 'var(--neon-magenta)';
+  btn.style.color = 'var(--neon-magenta)';
+  btn.style.boxShadow = '0 0 15px var(--neon-magenta)';
+  $('rematchPromptOverlay').classList.add('hidden');
 });
 
 // --- GAME STATE ---
