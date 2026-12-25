@@ -14,8 +14,6 @@ let musicUnlocked = false;
 let songStartTime = 0;
 let retryCount = 0;
 
-// Unlock audio on first user gesture using a silent data-URI
-// (doesn't touch real files, so it can't race with the song the server sends)
 function unlockMusic() {
   if (musicUnlocked) return;
   musicUnlocked = true;
@@ -38,8 +36,6 @@ audio.addEventListener('play', () => {
 
 audio.addEventListener('ended', () => {
   const elapsed = (Date.now() - songStartTime) / 1000;
-  // Guard: a real song never ends in under 8 seconds.
-  // If it "ends" early, the file's duration was misreported — retry once.
   if (elapsed < 8 && retryCount < 2) {
     retryCount++;
     setTimeout(() => {
@@ -52,7 +48,6 @@ audio.addEventListener('ended', () => {
 });
 
 audio.addEventListener('error', () => {
-  // File failed to load — try the next song so music never dies
   if (retryCount < 2) {
     retryCount++;
     setTimeout(() => {
@@ -97,13 +92,14 @@ function goToLobby() {
   myIndex = null;
   dealDone = false;
   stopMusic();
-  $('game').classList.add('hidden');
-  $('lobby').classList.remove('hidden');
   $('winOverlay').classList.add('hidden');
   $('rematchPromptOverlay').classList.add('hidden');
   $('restartPromptOverlay').classList.add('hidden');
   $('lastCardOverlay').classList.add('hidden');
+  $('game').classList.add('hidden');
+  $('lobby').classList.remove('hidden');
   $('roomInfo').textContent = '';
+  resetRematchBtn();
 }
 
 window.onload = () => {
@@ -240,6 +236,14 @@ socket.on('forfeitDeclared', () => {
 });
 
 // --- POST-GAME REMATCH ---
+function resetRematchBtn() {
+  const btn = $('restartBtn');
+  if (btn) {
+    btn.textContent = 'Restart Game';
+    btn.disabled = false;
+    btn.style.opacity = '1';
+  }
+}
 $('restartBtn').onclick = () => {
   socket.emit('requestRematch');
   $('restartBtn').textContent = 'Waiting for opponent…';
@@ -265,16 +269,8 @@ socket.on('rematchAccepted', () => {
   resetRematchBtn();
 });
 socket.on('rematchDeclined', () => {
-  $('winOverlay').classList.add('hidden');
-  $('rematchPromptOverlay').classList.add('hidden');
-  resetRematchBtn();
   goToLobby();
 });
-function resetRematchBtn() {
-  $('restartBtn').textContent = 'Restart Game';
-  $('restartBtn').disabled = false;
-  $('restartBtn').style.opacity = '1';
-}
 
 // --- GAME STATE ---
 socket.on('state', (s) => {

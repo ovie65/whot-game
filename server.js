@@ -19,7 +19,6 @@ const TAUNTS = [
   'No whine me, pick that card lol! 😂',
 ];
 
-// Server-side playlist (index order MUST match client)
 const PLAYLIST = [
   { file: 'Chris_Brown_ft._DaVido_-_Blow_My_Mind.mp3', name: 'Blow My Mind - Chris Brown ft. Davido' },
   { file: 'Ckay_ft._Joeboy_Kuami_Eugene_-_Love_Nwantinti_Remix.mp3', name: 'Love Nwantinti Remix - CKay ft. Joeboy' },
@@ -62,7 +61,6 @@ function shuffle(arr) {
   return arr;
 }
 
-// Tell both players which song to play (keeps them in sync)
 function emitMusic(roomId) {
   const room = rooms[roomId];
   if (!room || !room.state) return;
@@ -93,13 +91,12 @@ function newGame(roomId) {
     pendingPickSource: null,
     winner: null,
     lastCardDeclared: [false, false],
-    musicOrder: shuffle([0, 1, 2, 3]),
+    musicOrder: shuffle(PLAYLIST.map((song, index) => index)),
     musicIndex: 0,
   };
   rooms[roomId].pendingRestart = null;
   rooms[roomId].pendingRematch = null;
 
-  // Music starts here = only when both players are in the room
   emitMusic(roomId);
 }
 
@@ -129,19 +126,19 @@ function nextTurn(state) {
 function emitCallout(roomId, text) {
   const room = rooms[roomId];
   if (!room) return;
-  room.players.forEach(pid => { if(pid) io.to(pid).emit('callout', text); });
+  room.players.forEach(pid => { if (pid) io.to(pid).emit('callout', text); });
 }
 
 function emitTaunt(roomId) {
   const room = rooms[roomId];
   if (!room) return;
   const text = TAUNTS[Math.floor(Math.random() * TAUNTS.length)];
-  room.players.forEach(pid => { if(pid) io.to(pid).emit('taunt', text); });
+  room.players.forEach(pid => { if (pid) io.to(pid).emit('taunt', text); });
 }
 
 function broadcastState(roomId) {
   const room = rooms[roomId];
-  if (!room) return;
+  if (!room || !room.state) return;   // <-- null guard added
   room.players.forEach((pid, idx) => {
     if (!pid) return;
     const me = idx;
@@ -190,7 +187,7 @@ io.on('connection', (socket) => {
   socket.on('rejoin', ({ code, index }, cb) => {
     code = (code || '').toUpperCase();
     const room = rooms[code];
-    if (!room || room.players[index] !== null) {
+    if (!room || room.players[index] !== null || !room.state) {
       return cb ? cb({ ok: false }) : null;
     }
 
@@ -220,18 +217,15 @@ io.on('connection', (socket) => {
     });
   });
 
-  // ---- MUSIC SYNC ----
   socket.on('musicEnded', ({ index }) => {
     const room = rooms[socket.currentRoom];
     if (!room || !room.state) return;
-    // Only advance if the ended song matches the current one (prevents double-advance)
     if (index === room.state.musicIndex) {
       room.state.musicIndex = (room.state.musicIndex + 1) % room.state.musicOrder.length;
       emitMusic(socket.currentRoom);
     }
   });
 
-  // ---- IN-GAME RESTART (during play) ----
   socket.on('requestRestart', () => {
     const room = rooms[socket.currentRoom];
     if (!room || !room.state) return;
@@ -266,7 +260,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  // ---- POST-GAME REMATCH ----
   socket.on('requestRematch', () => {
     const room = rooms[socket.currentRoom];
     if (!room || !room.state) return;
@@ -295,9 +288,10 @@ io.on('connection', (socket) => {
       io.to(socket.currentRoom).emit('rematchAccepted');
       broadcastState(socket.currentRoom);
     } else {
-      // Declined -> BOTH players return to lobby
+      // Declined -> BOTH players return to lobby.
+      // Do NOT null out room.state here (that was causing the stuck win screen).
+      // Just signal both clients; the room lingers and is cleaned up by the timer.
       room.state.winner = null;
-      room.state = null;
       room.players.forEach(pid => {
         if (pid) io.to(pid).emit('rematchDeclined');
       });
@@ -436,7 +430,7 @@ io.on('connection', (socket) => {
   socket.on('chat', (msg) => {
     const room = rooms[socket.currentRoom];
     if (room) {
-      room.players.forEach(pid => { if(pid) io.to(pid).emit('chat', { sender: socket.id, msg }); });
+      room.players.forEach(pid => { if (pid) io.to(pid).emit('chat', { sender: socket.id, msg }); });
     }
   });
 
