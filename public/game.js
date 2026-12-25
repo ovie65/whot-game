@@ -11,29 +11,56 @@ const $ = (id) => document.getElementById(id);
 const audio = document.getElementById('bgMusic');
 let lastMusicIndex = -1;
 let musicUnlocked = false;
+let songStartTime = 0;
+let retryCount = 0;
 
-// Unlock audio on first user gesture (browser autoplay rule)
+// Unlock audio on first user gesture using a silent data-URI
+// (doesn't touch real files, so it can't race with the song the server sends)
 function unlockMusic() {
   if (musicUnlocked) return;
   musicUnlocked = true;
-  audio.muted = true;
-  audio.src = 'music/CKay-By-Now.mp3';
-  audio.play().then(() => {
-    audio.pause();
-    audio.currentTime = 0;
-    audio.muted = false;
-  }).catch(() => {});
+  audio.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+  audio.play().then(() => { audio.pause(); }).catch(() => {});
 }
 
 socket.on('music', (data) => {
   lastMusicIndex = data.index;
+  retryCount = 0;
   audio.src = `music/${data.file}`;
   document.getElementById('songName').textContent = data.name;
   document.getElementById('nowPlaying').classList.remove('hidden');
   audio.play().catch(() => {});
 });
 
+audio.addEventListener('play', () => {
+  songStartTime = Date.now();
+});
+
 audio.addEventListener('ended', () => {
+  const elapsed = (Date.now() - songStartTime) / 1000;
+  // Guard: a real song never ends in under 8 seconds.
+  // If it "ends" early, the file's duration was misreported — retry once.
+  if (elapsed < 8 && retryCount < 2) {
+    retryCount++;
+    setTimeout(() => {
+      audio.currentTime = 0;
+      audio.play().catch(() => {});
+    }, 600);
+    return;
+  }
+  socket.emit('musicEnded', { index: lastMusicIndex });
+});
+
+audio.addEventListener('error', () => {
+  // File failed to load — try the next song so music never dies
+  if (retryCount < 2) {
+    retryCount++;
+    setTimeout(() => {
+      audio.src = `music/${audio.src.split('/').pop()}`;
+      audio.play().catch(() => {});
+    }, 800);
+    return;
+  }
   socket.emit('musicEnded', { index: lastMusicIndex });
 });
 
@@ -132,7 +159,7 @@ socket.on('taunt', (text) => showBanner(text, 'taunt'));
 
 // --- LOBBY ---
 $('createBtn').onclick = () => {
-  unlockMusic(); // unlock audio on gesture; music itself starts when both join
+  unlockMusic();
   socket.emit('create', (res) => {
     if (res.ok) {
       myRoomCode = res.code;
@@ -215,6 +242,9 @@ socket.on('forfeitDeclared', () => {
 // --- POST-GAME REMATCH ---
 $('restartBtn').onclick = () => {
   socket.emit('requestRematch');
+  $('restartBtn').textContent = 'Waiting for opponent…';
+  $('restartBtn').disabled = true;
+  $('restartBtn').style.opacity = '0.5';
   showBanner('Rematch requested...', 'callout');
 };
 socket.on('rematchRequested', () => {
@@ -232,13 +262,19 @@ socket.on('rematchAccepted', () => {
   dealDone = false;
   $('winOverlay').classList.add('hidden');
   $('rematchPromptOverlay').classList.add('hidden');
+  resetRematchBtn();
 });
 socket.on('rematchDeclined', () => {
-  // Both players return to lobby
   $('winOverlay').classList.add('hidden');
   $('rematchPromptOverlay').classList.add('hidden');
+  resetRematchBtn();
   goToLobby();
 });
+function resetRematchBtn() {
+  $('restartBtn').textContent = 'Restart Game';
+  $('restartBtn').disabled = false;
+  $('restartBtn').style.opacity = '1';
+}
 
 // --- GAME STATE ---
 socket.on('state', (s) => {
@@ -331,6 +367,8 @@ socket.on('state', (s) => {
     $('winMsg').textContent = s.winner === myIndex ? '🏆 YOU WON!' : '😢 YOU LOST';
     $('winMsg').style.color = s.winner === myIndex ? 'var(--neon-gold)' : 'var(--neon-magenta)';
     stopMusic();
+  } else {
+    $('winOverlay').classList.add('hidden');
   }
 
   if (s.myHand.length === 1 && !s.lastCardDeclared && !s.myTurn) {
