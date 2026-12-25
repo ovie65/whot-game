@@ -1,4 +1,4 @@
-  <!doctype html>
+<!doctype html>
 <html>
 <head>
 <meta charset="utf-8" />
@@ -8,7 +8,7 @@
 </head>
 <body>
   <div id="lobby">
-    <h1 class="neon-title">DIDI PRIVATE <span class="neon-sub">WHOT GAME</span></h1>
+    <h1 class="neon-title">DIdi PRIVATE <span class="neon-sub">WHOT GAME</span></h1>
     <div id="lobbyActions">
       <button id="createBtn" class="neon-btn">Create Room</button>
       <div id="joinBox">
@@ -44,7 +44,6 @@
         <div id="chat-header">💬 Room Chat</div>
         <div id="chat-messages"></div>
         
-        <!-- NOW PLAYING UI -->
         <div id="nowPlaying" class="hidden">
           🎵 <span id="songName">Loading...</span>
         </div>
@@ -100,11 +99,13 @@
 
     <div id="winOverlay" class="overlay hidden">
       <h1 id="winMsg"></h1>
-      <button id="restartBtn" class="neon-btn">Restart Game</button>
+      <div style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center;">
+        <button id="restartBtn" class="neon-btn">Restart Game</button>
+        <button id="quitBtn" class="neon-btn" style="border-color: #ff4444; color: #ff4444;">Quit to Lobby</button>
+      </div>
     </div>
   </div>
 
-  <!-- HIDDEN AUDIO PLAYER -->
   <audio id="bgMusic" preload="auto"></audio>
 
   <script src="/socket.io/socket.io.js"></script>

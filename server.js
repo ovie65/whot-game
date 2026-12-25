@@ -226,7 +226,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  // ---- IN-GAME RESTART (during play) ----
   socket.on('requestRestart', () => {
     const room = rooms[socket.currentRoom];
     if (!room || !room.state) return;
@@ -261,7 +260,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  // ---- POST-GAME REMATCH ----
   socket.on('requestRematch', () => {
     const room = rooms[socket.currentRoom];
     if (!room || !room.state) return;
@@ -290,9 +288,6 @@ io.on('connection', (socket) => {
       io.to(socket.currentRoom).emit('rematchAccepted');
       broadcastState(socket.currentRoom);
     } else {
-      // Declined -> tell BOTH players to show a "Quit to Lobby" button.
-      // Don't touch room.state, don't set winner, don't null anything.
-      // Just a simple signal.
       room.players.forEach(pid => {
         if (pid) io.to(pid).emit('rematchDeclined');
       });

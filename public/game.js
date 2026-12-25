@@ -7,7 +7,7 @@ let myRoomCode = null;
 
 const $ = (id) => document.getElementById(id);
 
-// --- MUSIC PLAYER LOGIC (server-driven, synced) ---
+// --- MUSIC PLAYER LOGIC ---
 const audio = document.getElementById('bgMusic');
 let lastMusicIndex = -1;
 let musicUnlocked = false;
@@ -30,18 +30,13 @@ socket.on('music', (data) => {
   audio.play().catch(() => {});
 });
 
-audio.addEventListener('play', () => {
-  songStartTime = Date.now();
-});
+audio.addEventListener('play', () => { songStartTime = Date.now(); });
 
 audio.addEventListener('ended', () => {
   const elapsed = (Date.now() - songStartTime) / 1000;
   if (elapsed < 8 && retryCount < 2) {
     retryCount++;
-    setTimeout(() => {
-      audio.currentTime = 0;
-      audio.play().catch(() => {});
-    }, 600);
+    setTimeout(() => { audio.currentTime = 0; audio.play().catch(() => {}); }, 600);
     return;
   }
   socket.emit('musicEnded', { index: lastMusicIndex });
@@ -50,10 +45,7 @@ audio.addEventListener('ended', () => {
 audio.addEventListener('error', () => {
   if (retryCount < 2) {
     retryCount++;
-    setTimeout(() => {
-      audio.src = `music/${audio.src.split('/').pop()}`;
-      audio.play().catch(() => {});
-    }, 800);
+    setTimeout(() => { audio.src = `music/${audio.src.split('/').pop()}`; audio.play().catch(() => {}); }, 800);
     return;
   }
   socket.emit('musicEnded', { index: lastMusicIndex });
@@ -63,28 +55,20 @@ function stopMusic() {
   audio.pause();
   document.getElementById('nowPlaying').classList.add('hidden');
 }
-// ---------------------------
 
 // --- SESSION MANAGEMENT ---
 const SESSION_KEY = 'whot_neon_session';
 const SESSION_DURATION = 20 * 60 * 1000;
 
-function saveSession(code, index) {
-  localStorage.setItem(SESSION_KEY, JSON.stringify({ code, index, time: Date.now() }));
-}
+function saveSession(code, index) { localStorage.setItem(SESSION_KEY, JSON.stringify({ code, index, time: Date.now() })); }
 function getSession() {
   const raw = localStorage.getItem(SESSION_KEY);
   if (!raw) return null;
   const session = JSON.parse(raw);
-  if (Date.now() - session.time > SESSION_DURATION) {
-    localStorage.removeItem(SESSION_KEY);
-    return null;
-  }
+  if (Date.now() - session.time > SESSION_DURATION) { localStorage.removeItem(SESSION_KEY); return null; }
   return session;
 }
-function clearSession() {
-  localStorage.removeItem(SESSION_KEY);
-}
+function clearSession() { localStorage.removeItem(SESSION_KEY); }
 
 function goToLobby() {
   clearSession();
@@ -106,11 +90,8 @@ window.onload = () => {
   const session = getSession();
   if (session) {
     socket.emit('rejoin', { code: session.code, index: session.index }, (res) => {
-      if (res && res.ok) {
-        myRoomCode = session.code;
-      } else {
-        clearSession();
-      }
+      if (res && res.ok) myRoomCode = session.code;
+      else clearSession();
     });
   }
 };
@@ -136,7 +117,7 @@ socket.on('chat', (data) => {
   chatMessages.scrollTop = chatMessages.scrollHeight;
 });
 
-// --- CALLOUT / TAUNT BANNER ---
+// --- CALLOUT ---
 let bannerTimeout = null;
 function showBanner(text, type) {
   const box = $('callout');
@@ -170,12 +151,8 @@ $('joinBtn').onclick = () => {
   const code = $('codeInput').value.trim().toUpperCase();
   if (!code) return;
   socket.emit('join', code, (res) => {
-    if (res.ok) {
-      myRoomCode = code;
-      $('roomInfo').textContent = '';
-    } else {
-      $('roomInfo').textContent = '❌ ' + res.error;
-    }
+    if (res.ok) { myRoomCode = code; $('roomInfo').textContent = ''; }
+    else { $('roomInfo').textContent = '❌ ' + res.error; }
   });
 };
 
@@ -191,11 +168,7 @@ function startLastCardTimer() {
   lastCardTimer = setInterval(() => {
     seconds--;
     $('lastCardTimer').textContent = `You have ${seconds} seconds...`;
-    if (seconds <= 0) {
-      clearInterval(lastCardTimer);
-      $('lastCardOverlay').classList.add('hidden');
-      socket.emit('draw');
-    }
+    if (seconds <= 0) { clearInterval(lastCardTimer); $('lastCardOverlay').classList.add('hidden'); socket.emit('draw'); }
   }, 1000);
 }
 
@@ -225,9 +198,7 @@ $('declineRestartBtn').onclick = () => {
   socket.emit('respondRestart', { accept: false });
   $('restartPromptOverlay').classList.add('hidden');
 };
-socket.on('restartRequested', () => {
-  $('restartPromptOverlay').classList.remove('hidden');
-});
+socket.on('restartRequested', () => { $('restartPromptOverlay').classList.remove('hidden'); });
 socket.on('forfeitDeclared', () => {
   $('winOverlay').classList.remove('hidden');
   $('winMsg').textContent = '🏳️ YOU FORFEITED!';
@@ -238,40 +209,26 @@ socket.on('forfeitDeclared', () => {
 // --- POST-GAME REMATCH ---
 function resetRestartBtn() {
   const btn = $('restartBtn');
-  if (btn) {
-    btn.textContent = 'Restart Game';
-    btn.disabled = false;
-    btn.style.opacity = '1';
-    btn.style.borderColor = '';
-    btn.style.color = '';
-    btn.style.boxShadow = '';
-  }
+  if (btn) { btn.textContent = 'Restart Game'; btn.disabled = false; btn.style.opacity = '1'; }
 }
 
 $('restartBtn').onclick = () => {
-  const btn = $('restartBtn');
-  // If button says "Quit to Lobby", clicking it goes to lobby
-  if (btn.textContent === 'Quit to Lobby') {
-    goToLobby();
-    return;
-  }
-  // Otherwise it's a rematch request
   socket.emit('requestRematch');
-  btn.textContent = 'Waiting for opponent…';
-  btn.disabled = true;
-  btn.style.opacity = '0.5';
+  $('restartBtn').textContent = 'Waiting for opponent…';
+  $('restartBtn').disabled = true;
+  $('restartBtn').style.opacity = '0.5';
   showBanner('Rematch requested...', 'callout');
 };
 
-socket.on('rematchRequested', () => {
-  $('rematchPromptOverlay').classList.remove('hidden');
-});
+$('quitBtn').onclick = () => {
+  goToLobby();
+};
 
+socket.on('rematchRequested', () => { $('rematchPromptOverlay').classList.remove('hidden'); });
 $('acceptRematchBtn').onclick = () => {
   socket.emit('respondRematch', { accept: true });
   $('rematchPromptOverlay').classList.add('hidden');
 };
-
 $('declineRematchBtn').onclick = () => {
   socket.emit('respondRematch', { accept: false });
   $('rematchPromptOverlay').classList.add('hidden');
@@ -284,16 +241,10 @@ socket.on('rematchAccepted', () => {
   resetRestartBtn();
 });
 
-// When opponent declines rematch -> change button to "Quit to Lobby"
 socket.on('rematchDeclined', () => {
-  const btn = $('restartBtn');
-  btn.textContent = 'Quit to Lobby';
-  btn.disabled = false;
-  btn.style.opacity = '1';
-  btn.style.borderColor = 'var(--neon-magenta)';
-  btn.style.color = 'var(--neon-magenta)';
-  btn.style.boxShadow = '0 0 15px var(--neon-magenta)';
   $('rematchPromptOverlay').classList.add('hidden');
+  resetRestartBtn();
+  showBanner('Opponent declined rematch', 'callout');
 });
 
 // --- GAME STATE ---
@@ -404,15 +355,10 @@ socket.on('opponentRejoined', () => { showBanner('Opponent Reconnected!', 'callo
 
 // --- HELPERS ---
 function cardHTML(card) {
-  if (card.shape === 'whot') {
-    return `<div class="whot-text">WHOT</div><div class="whot-number">20</div><div class="shape star-glyph">★</div>`;
-  }
+  if (card.shape === 'whot') return `<div class="whot-text">WHOT</div><div class="whot-number">20</div><div class="shape star-glyph">★</div>`;
   return `<div class="num">${card.number}</div><div class="shape ${card.shape}-glyph">${shapeGlyph(card.shape)}</div>`;
 }
-
-function shapeGlyph(s) {
-  return { circle: '●', triangle: '▲', square: '■', cross: '✖', star: '★', whot: 'W' }[s] || '';
-}
+function shapeGlyph(s) { return { circle: '●', triangle: '▲', square: '■', cross: '✖', star: '★', whot: 'W' }[s] || ''; }
 
 function canPlayClient(card, top, pendingShape, pendingPick, pendingPickSource, handLength) {
   if (handLength === 1) {
